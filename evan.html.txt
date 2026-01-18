@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>T16-FIRE : ULTIMATE CUSTOM</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.0/p5.js"></script>
+    <style>
+        body { margin: 0; background: #0a0a0a; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Segoe UI', 'Arial Black', sans-serif; color: white; overflow: hidden; }
+        canvas { border: 4px solid #ffcc00; box-shadow: 0 0 50px rgba(255, 204, 0, 0.2); border-radius: 12px; }
+        #ui-layer { position: absolute; width: 800px; height: 450px; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+        
+        .menu-content { 
+            display: flex; flex-direction: column; align-items: center; pointer-events: auto; 
+            background: rgba(15, 15, 15, 0.98); padding: 35px; border-radius: 20px; 
+            width: 450px; text-align: center; border: 1px solid rgba(255, 204, 0, 0.3);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+        }
+
+        h1 { color:#fff; font-size: 55px; margin: 0; text-shadow: 3px 3px 0px #c0392b; font-style: italic; letter-spacing: -2px; }
+        
+        .btn { 
+            padding: 14px; font-size: 14px; background: #ffcc00; color: #000; 
+            border: none; cursor: pointer; font-weight: 900; margin: 8px 0; width: 100%; 
+            border-bottom: 4px solid #b7950b; text-transform: uppercase; transition: all 0.1s;
+            border-radius: 4px;
+        }
+        .btn:hover { background: #ffe066; transform: translateY(-2px); border-bottom-width: 6px; }
+        .btn:active { transform: translateY(2px); border-bottom-width: 2px; }
+
+        .input-group { width: 100%; margin: 20px 0; position: relative; }
+        input { 
+            padding: 15px; width: 100%; box-sizing: border-box; background: #222; 
+            border: 2px solid #444; color: #ffcc00; border-radius: 8px; 
+            text-align: center; font-size: 18px; font-weight: bold; outline: none;
+            transition: border-color 0.3s;
+        }
+        input:focus { border-color: #ffcc00; background: #2a2a2a; }
+
+        .stats-text { color: #888; font-size: 13px; margin-top: 15px; letter-spacing: 1px; }
+        .label-tag { font-size: 10px; color: #ffcc00; margin-bottom: 5px; font-weight: bold; }
+        
+        #menuCoins { display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .coin-icon { width: 32px; height: 32px; background: #ffcc00; border: 2px solid #b7950b; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #5d3a1a; font-weight: bold; font-size: 10px; box-shadow: 0 0 10px rgba(255,204,0,0.5); }
+    </style>
+</head>
+<body>
+    <div id="ui-layer">
+        <div id="name-menu" class="menu-content">
+            <div class="label-tag">SYSTÈME T16 ACQUISITION</div>
+            <h1>T16-FIRE</h1>
+            <div class="input-group">
+                <input type="text" id="playerNameInput" placeholder="NOM DU PILOTE (8 MAX)" maxlength="8">
+            </div>
+            <button class="btn" onclick="setPlayerName()">CHARGER LE PROFIL</button>
+            <p style="font-size: 10px; color: #555; margin-top: 15px;">AUTHENTIFICATION SÉCURISÉE VIA LOCALSTORAGE</p>
+        </div>
+
+        <div id="main-menu" class="menu-content" style="display:none;">
+            <h1 id="welcomeTitle">T16-FIRE</h1>
+            <div style="color:#ffcc00; font-size: 24px; margin: 15px 0; font-weight: bold;" id="menuCoins">
+                <div class="coin-icon">T16</div><span id="coinAmount">00000</span>
+            </div>
+            
+            <button class="btn" onclick="gameState='PLAY'; resetGame();" style="background: #2ecc71; border-color: #27ae60; color: white;">LANCER MISSION</button>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%;">
+                <button class="btn" onclick="gameState='LOCKER'; browseIdx=0;">CASIER</button>
+                <button class="btn" onclick="gameState='SHOP'; browseIdx=0;">BOUTIQUE</button>
+            </div>
+            <button class="btn" onclick="gameState='SETTINGS'; backToPause=false;" style="background: #34495e; border-color: #2c3e50; color: white;">PARAMÈTRES</button>
+            <div id="playerStats" class="stats-text"></div>
+        </div>
+    </div>
+
+    <script>
+        let profile = {
+            name: "RECON",
+            totalCoins: 0,
+            bestDist: 0,
+            totalKills: 0,
+            ownedSkins: [0],
+            equippedSkin: 0,
+            settings: { volume: 0.5, jumpKey: 32, pauseKey: 80 }
+        };
+
+        function saveGame() {
+            profile.totalCoins = totalCoins;
+            profile.ownedSkins = skins.filter(s => s.owned).map(s => s.id);
+            profile.equippedSkin = equippedIdx;
+            localStorage.setItem('T16_FIRE_SAVE_' + playerName, JSON.stringify(profile));
+        }
+
+        function loadGame(name) {
+            let data = localStorage.getItem('T16_FIRE_SAVE_' + name);
+            if(data) {
+                profile = JSON.parse(data);
+                totalCoins = profile.totalCoins;
+                equippedIdx = profile.equippedSkin;
+                skins.forEach(s => s.owned = profile.ownedSkins.includes(s.id));
+                return true;
+            }
+            return false;
+        }
+
+        let gameState = "NAME_ENTRY", isPaused = false, backToPause = false;
+        let playerName = "RECON";
+        let totalCoins = 0, sessionCoins = 0, distance = 0; 
+        let isReloading = false, reloadTimer = 0;
+        const RELOAD_TIME = 60; 
+
+        const BASE_COLORS = ["#3a4d3f", "#2c3e50", "#7f8c8d", "#1a1a1a", "#1e3799", "#ffffff"];
+        let baseColIdx = 0;
+
+        const WEAPONS = [
+            { name: "GLOCK 17", mag: 17, col: "#222", recoil: 4, auto: false, sfx: [400, 0.1], draw: () => { fill(20); rect(35, 15, 18, 9); rect(35, 18, 6, 10); fill(50); rect(40, 16, 10, 2); } },
+            { name: "MP5", mag: 30, col: "#111", recoil: 3, auto: true, sfx: [600, 0.08], draw: () => { fill(10); rect(35, 15, 30, 8); rect(40, 18, 5, 15); rect(50, 18, 4, 10); fill(40); rect(35, 14, 20, 2); } },
+            { name: "AK-47", mag: 30, col: "#5d3a1a", recoil: 8, auto: true, sfx: [250, 0.15], draw: () => { fill(30); rect(35, 15, 45, 8); fill("#5d3a1a"); rect(30, 15, 12, 12); rect(50, 18, 5, 15); fill(60); rect(40, 15, 35, 3); } },
+            { name: "DESERT EAGLE", mag: 7, col: "#95a5a6", recoil: 20, auto: false, sfx: [150, 0.2], draw: () => { fill(150); rect(35, 12, 25, 13); fill(100); rect(35, 18, 8, 12); fill(200); rect(38, 14, 15, 3); } },
+            { name: "M249 SAW", mag: 100, col: "#2d3436", recoil: 2, auto: true, sfx: [350, 0.07], draw: () => { fill(40); rect(35, 12, 50, 15); fill(20); rect(45, 25, 15, 12); rect(70, 22, 10, 5); fill(100, 100, 0); rect(45, 14, 30, 4); } }
+        ];
+        
+        let curWep = WEAPONS[0], curAmmo = 17;
+
+        let skins = [
+            { id: 0, name: "RECON", col: "#3a4d3f", isBase: true, owned: true, price: 0, decor: () => { fill(20, 40, 20); rect(0, 5, 35, 10); fill(0); rect(5, 10, 25, 4); }},
+            { id: 1, name: "CYBORG T-800", col: "#7f8c8d", owned: false, price: 500, decor: () => { fill(200, 0, 0); circle(10, 12, 4); circle(25, 12, 2); stroke(50); line(5, 20, 30, 20); line(17, 0, 17, 45); noStroke(); }},
+            { id: 2, name: "VIKING JARL", col: "#5d3a1a", owned: false, price: 800, decor: () => { fill(240); triangle(5, 0, 0, -15, 12, 0); triangle(30, 0, 35, -15, 23, 0); fill(100); arc(17, 5, 30, 20, PI, 0); fill(200, 150, 100); rect(5, 25, 25, 15); }},
+            { id: 3, name: "BARBE NOIRE", col: "#1a1a1a", owned: false, price: 1000, decor: () => { fill(0); rect(-5, -5, 45, 12); fill(255); textSize(8); text("☠", 17, 3); fill(20); rect(2, 20, 31, 20, 5); }},
+            { id: 4, name: "CHEF DE CUISINE", col: "#ffffff", owned: false, price: 1200, decor: () => { fill(255); rect(5, -20, 25, 25, 5); fill(200, 0, 0); rect(0, 15, 35, 5); fill(0); circle(12, 12, 3); circle(23, 12, 3); }},
+            { id: 5, name: "SEIGNEUR DÉMON", col: "#800000", owned: false, price: 1500, decor: () => { fill(0); triangle(5, 0, -5, -15, 10, 0); triangle(30, 0, 40, -15, 25, 0); fill(255, 255, 0); circle(10, 12, 5); circle(25, 12, 5); fill(0, 50); rect(0, 0, 35, 45); }},
+            { id: 6, name: "SPECTRE", col: "#f1f2f6", owned: false, price: 1800, decor: () => { fill(255, 255, 255, 150); rect(-2, -2, 39, 49, 10); fill(0); circle(12, 15, 6); circle(23, 15, 6); }},
+            { id: 7, name: "GUERRIER ORC", col: "#2d5a27", owned: false, price: 2000, decor: () => { fill(255); triangle(10, 22, 12, 15, 14, 22); triangle(21, 22, 23, 15, 25, 22); fill(150, 50, 50); rect(0, 5, 35, 8); }},
+            { id: 8, name: "UNITÉ ROBOTIQUE", col: "#2f3542", owned: false, price: 2500, decor: () => { fill(0, 255, 0); rect(10, 10, 15, 4); stroke(0, 255, 0); line(10, 12, 25, 12); noStroke(); fill(100); rect(35, 10, 5, 20); }},
+            { id: 9, name: "DIEU DE L'OR", col: "#d4af37", owned: false, price: 5000, decor: () => { stroke(255, 215, 0); strokeWeight(2); noFill(); rect(-2, -2, 39, 49, 5); fill(255, 255, 255); textAlign(CENTER); textSize(10); text("♛", 17, -5); noStroke(); strokeWeight(1); }},
+            { id: 10, name: "SAMOURAÏ", col: "#c0392b", owned: false, price: 3000, decor: () => { fill(0); rect(-2, 0, 39, 5); fill(255, 255, 0); circle(17, 10, 5); fill(0); rect(0, 35, 35, 10); }},
+            { id: 11, name: "ASTRONAUTE", col: "#ecf0f1", owned: false, price: 3500, decor: () => { fill(41, 128, 185, 200); rect(5, 5, 25, 18, 5); fill(255); circle(8, 8, 2); fill(127, 140, 141); rect(5, 30, 25, 5); }},
+            { id: 12, name: "CYBER-PUNK", col: "#2c3e50", owned: false, price: 4000, decor: () => { fill(255, 0, 255); rect(0, 10, 35, 5); fill(0, 255, 255); rect(5, 15, 5, 20); fill(255, 0, 255); circle(25, 12, 6); }},
+            { id: 13, name: "NINJA SHADOW", col: "#000000", owned: false, price: 2200, decor: () => { fill(255); rect(5, 12, 25, 4); fill(200, 0, 0); rect(0, 25, 35, 3); }},
+            { id: 14, name: "CHEVALIER", col: "#bdc3c7", owned: false, price: 2800, decor: () => { fill(50); rect(15, -10, 5, 15); fill(200, 0, 0); triangle(20, -10, 35, -5, 20, 0); fill(50); rect(5, 10, 25, 3); }}
+        ];
+        let equippedIdx = 0, browseIdx = 0;
+
+        let player, bullets = [], targets = [], crates = [], clouds = [];
+        let boss = null, nextBossDist = 1200;
+
+        const audio = new (window.AudioContext || window.webkitAudioContext)();
+        function playSfx(f, d) {
+            let o = audio.createOscillator(); let g = audio.createGain();
+            o.type = 'square'; o.frequency.setValueAtTime(f, audio.currentTime);
+            g.gain.setValueAtTime(profile.settings.volume * 0.1, audio.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.01, audio.currentTime + d);
+            o.connect(g); g.connect(audio.destination);
+            o.start(); o.stop(audio.currentTime + d);
+        }
+
+        function setPlayerName() {
+            let val = document.getElementById('playerNameInput').value;
+            if(val.length > 0) playerName = val.toUpperCase();
+            loadGame(playerName);
+            gameState = "MENU";
+            document.getElementById('name-menu').style.display = 'none';
+            document.getElementById('main-menu').style.display = 'flex';
+            document.getElementById('playerStats').innerText = "RECORD: " + profile.bestDist + "m | KILLS: " + profile.totalKills;
+        }
+
+        function setup() {
+            let canvas = createCanvas(800, 450);
+            canvas.parent(document.body);
+            player = new Player();
+            for(let i=0; i<6; i++) clouds.push({x: random(width), y: random(20, 100), s: random(0.3, 0.6)});
+        }
+
+        function draw() {
+            background(135, 206, 235);
+            drawDecor();
+            document.getElementById('coinAmount').innerText = totalCoins;
+            
+            if (gameState === "MENU") document.getElementById('main-menu').style.display = 'flex';
+            else {
+                document.getElementById('main-menu').style.display = 'none';
+                if (gameState === "PLAY") updateGame();
+                else if (gameState === "SHOP" || gameState === "LOCKER" || gameState === "SETTINGS") drawMenuUI();
+                else if (gameState === "GAMEOVER") drawDeath();
+            }
+        }
+
+        function drawDecor() {
+            fill(255, 220); noStroke();
+            clouds.forEach(c => {
+                ellipse(c.x, c.y, 80, 40);
+                let gameSpeed = 8 + (distance / 400);
+                if(gameState === "PLAY" && !isPaused) c.x -= (c.s * gameSpeed * 0.2);
+                if(c.x < -100) c.x = width+100;
+            });
+            fill(40, 160, 40); rect(0, height-40, width, 40);
+        }
+
+        function drawMenuUI() {
+            fill(0, 245); rect(0,0,width,height);
+            
+            if(gameState === "SETTINGS") {
+                fill(255); textAlign(CENTER); 
+                textSize(35); text("PARAMÈTRES SYSTÈME", width/2, 70);
+                
+                let volY = 160;
+                textSize(16); fill(200); text("VOLUME DES BRUITAGES", width/2, volY - 20);
+                fill(50); rect(width/2-150, volY, 300, 12, 6);
+                fill("#ffcc00"); rect(width/2-150, volY, profile.settings.volume*300, 12, 6);
+                circle(width/2-150 + profile.settings.volume*300, volY + 6, 20);
+                fill(255); text(floor(profile.settings.volume*100) + "%", width/2 + 180, volY + 12);
+
+                let ctrlY = 240;
+                textAlign(LEFT);
+                let jumpName = profile.settings.jumpKey === 32 ? "ESPACE" : String.fromCharCode(profile.settings.jumpKey);
+                let pauseName = String.fromCharCode(profile.settings.pauseKey);
+
+                fill(255); textSize(18);
+                text("ACTION : SAUT", width/2 - 150, ctrlY);
+                textAlign(RIGHT); fill("#ffcc00"); text(jumpName, width/2 + 150, ctrlY);
+                
+                textAlign(LEFT); fill(255);
+                text("ACTION : PAUSE", width/2 - 150, ctrlY + 50);
+                textAlign(RIGHT); fill("#ffcc00"); text(pauseName, width/2 + 150, ctrlY + 50);
+
+                textAlign(CENTER); fill(100); textSize(12);
+                text("CLIQUEZ SUR UNE TOUCHE PUIS APPUYEZ SUR VOTRE CLAVIER POUR CHANGER", width/2, ctrlY + 90);
+
+                fill(231, 76, 60); rect(width/2-60, height-60, 120, 40, 8); 
+                fill(255); textSize(18); textAlign(CENTER); text("RETOUR", width/2, height-34);
+
+            } else {
+                fill(231, 76, 60); rect(20, 20, 120, 40, 8); 
+                fill(255); textSize(16); textAlign(CENTER); textStyle(BOLD); text("RETOUR", 80, 45); textStyle(NORMAL);
+
+                let isShop = (gameState === "SHOP");
+                let list = isShop ? skins : skins.filter(sk => sk.owned);
+                let s = list[browseIdx % list.length];
+                fill(255); textAlign(CENTER); textSize(30); text(isShop ? "BOUTIQUE ARMURE" : "MON CASIER", width/2, 60);
+                push(); translate(width/2-35, height/2-80); scale(2);
+                let c = s.isBase ? BASE_COLORS[baseColIdx] : s.col;
+                fill(c); stroke(255); rect(0,0,35,45,5); noStroke(); s.decor(); pop();
+                fill(255, 204, 0); triangle(150, height/2, 180, height/2-20, 180, height/2+20); triangle(650, height/2, 620, height/2-20, 620, height/2+20); 
+                fill(255); textSize(24); text(s.name, width/2, height/2 + 80);
+                if(isShop) {
+                    if(!s.owned) { fill(46, 204, 113); rect(width/2-80, height/2+100, 160, 40, 5); fill(255); textSize(16); text("ACHETER: " + s.price, width/2, height/2 + 125); }
+                    else { fill(127, 140, 141); rect(width/2-80, height/2+100, 160, 40, 5); fill(255); textSize(16); text("POSSÉDÉ", width/2, height/2 + 125); }
+                } else {
+                    fill(equippedIdx === s.id ? "#2ecc71" : "#3498db"); rect(width/2-80, height/2+100, 160, 40, 5);
+                    fill(255); textSize(16); text(equippedIdx === s.id ? "ÉQUIPÉ" : "ÉQUIPER", width/2, height/2 + 125);
+                }
+                if(s.isBase && !isShop) {
+                    for(let i=0; i<BASE_COLORS.length; i++) {
+                        fill(BASE_COLORS[i]); stroke(255); strokeWeight(baseColIdx === i ? 3 : 1);
+                        circle(width/2 - 100 + i*40, height/2 + 160, 25);
+                    }
+                }
+            }
+        }
+
+        function updateGame() {
+            if(isPaused) { drawPauseMenu(); return; }
+            
+            let currentSpeed = 8 + (distance / 400); 
+            distance += (currentSpeed / 8); 
+
+            if (distance >= nextBossDist && !boss) boss = { x: width + 50, y: height-170, hp: 100 + floor(distance/100), max: 100 + floor(distance/100) };
+            player.update();
+            player.show();
+            
+            fill(0, 150); rect(10, 10, 100, 30, 5); fill(255); textAlign(CENTER); textSize(12); 
+            text("PAUSE (" + String.fromCharCode(profile.settings.pauseKey) + ")", 60, 30);
+            
+            if (isReloading) {
+                reloadTimer--;
+                if (reloadTimer <= 0) { curAmmo = curWep.mag; isReloading = false; }
+            } else if (mouseIsPressed && curWep.auto && frameCount % 6 === 0 && mouseY > 50) fire();
+            
+            if (frameCount % 400 === 0) crates.push({x: width, y: height-85, w: 50, h: 45});
+            
+            for(let i=crates.length-1; i>=0; i--) {
+                let c = crates[i]; c.x -= currentSpeed;
+                fill(60, 40, 20); rect(c.x, c.y, c.w, c.h, 3);
+                fill(255, 204, 0); rect(c.x, c.y + 15, c.w, 10);
+                fill(0); textSize(8); text("WEAPON", c.x+25, c.y+23);
+                for(let j=bullets.length-1; j>=0; j--) {
+                    if(collide(bullets[j], c)) {
+                        curWep = random(WEAPONS); curAmmo = curWep.mag;
+                        isReloading = false; playSfx(500, 0.1); crates.splice(i, 1);
+                        bullets.splice(j, 1); break;
+                    }
+                }
+            }
+            for(let i=bullets.length-1; i>=0; i--) {
+                bullets[i].x += 35; fill(255, 255, 0); rect(bullets[i].x, bullets[i].y, 15, 4);
+                if(boss && collide(bullets[i], boss)) {
+                    boss.hp--; bullets.splice(i,1);
+                    if(boss.hp <= 0) { totalCoins += 1000; sessionCoins += 1000; profile.totalKills++; boss=null; nextBossDist += 1500; saveGame(); }
+                } else if(bullets[i].x > width) bullets.splice(i,1);
+            }
+
+            if(frameCount % 40 === 0) targets.push({x: width, y: random(250, 370), w:45, h:45});
+            
+            for(let i=targets.length-1; i>=0; i--) {
+                targets[i].x -= currentSpeed; 
+                push(); translate(targets[i].x+22, targets[i].y+22);
+                fill(255); ellipse(0,0,45); fill(231, 76, 60); ellipse(0,0,30); fill(255); ellipse(0,0,15); fill(231, 76, 60); ellipse(0,0,5); pop();
+                if(collide(player, targets[i])) { 
+                    totalCoins += sessionCoins; 
+                    if(distance > profile.bestDist) profile.bestDist = floor(distance);
+                    saveGame(); gameState = "GAMEOVER"; 
+                }
+                for(let j=bullets.length-1; j>=0; j--) {
+                    if(collide(bullets[j], targets[i])) { 
+                        sessionCoins += 5; 
+                        profile.totalKills++;
+                        targets.splice(i,1); bullets.splice(j,1); break; 
+                    }
+                }
+            }
+            drawHUD();
+        }
+
+        class Player {
+            constructor() { this.x = 100; this.y = height-85; this.vy = 0; this.recoil = 0; }
+            update() {
+                this.vy += 1.2; this.y += this.vy;
+                if(this.y > height-85) { this.y = height-85; this.vy = 0; }
+                this.recoil = lerp(this.recoil, 0, 0.2);
+            }
+            show() {
+                fill(0, 150); rect(this.x - 10, this.y - 30, 55, 18, 5);
+                fill(255); textAlign(CENTER); textSize(10); text(playerName, this.x + 17, this.y - 17);
+                push(); translate(this.x - this.recoil, this.y);
+                let s = skins.find(sk => sk.id === equippedIdx);
+                let col = s.isBase ? BASE_COLORS[baseColIdx] : s.col;
+                stroke(0); strokeWeight(2); fill(col); rect(0, 0, 35, 45, 5); 
+                noStroke(); s.decor(); fill(curWep.col); curWep.draw(); pop();
+            }
+        }
+
+        function fire() {
+            if(curAmmo > 0 && !isReloading) {
+                playSfx(curWep.sfx[0], curWep.sfx[1]);
+                bullets.push({x: player.x+40, y: player.y+20});
+                player.recoil = curWep.recoil; curAmmo--;
+                if(curAmmo <= 0) { isReloading = true; reloadTimer = RELOAD_TIME; playSfx(200, 0.2); }
+            }
+        }
+
+        function drawHUD() {
+            fill(255); stroke(0); strokeWeight(4); textAlign(LEFT); textSize(18); text(curWep.name, 20, height - 15);
+            
+            push();
+            translate(width/2 - 20, 25);
+            fill(255, 204, 0); stroke(183, 149, 11); strokeWeight(2); circle(0, 0, 22);
+            fill(93, 58, 26); noStroke(); textAlign(CENTER, CENTER); textSize(9); textStyle(BOLD); text("T16", 0, 0);
+            pop();
+            
+            textAlign(LEFT); fill(255); stroke(0); strokeWeight(4); textSize(20); text(sessionCoins, width/2 + 10, 33);
+            
+            textAlign(RIGHT); noStroke(); 
+            fill(0, 150); rect(width - 120, 10, 100, 35, 5);
+            fill(255, 204, 0); textSize(20); textStyle(BOLD);
+            text(floor(distance) + "m", width - 30, 35);
+            textStyle(NORMAL);
+
+            let startX = width - 40; let startY = height - 25;
+            for(let i = 0; i < curWep.mag; i++) {
+                fill(i < curAmmo ? "#ffcc00" : "rgba(255,255,255,0.2)"); noStroke();
+                rect(startX - (i * 6), startY, 4, 15);
+            }
+            if(isReloading) { fill(255); textSize(16); textAlign(CENTER); text("RECHARGEMENT...", width/2, height-20); }
+        }
+
+        function drawPauseMenu() {
+            fill(0, 200); rect(0,0,width,height);
+            fill(255); textAlign(CENTER); textSize(35); text("PAUSE", width/2, height/2 - 90);
+            
+            fill(46, 204, 113); rect(width/2-100, height/2-40, 200, 45, 8);
+            fill(255); textSize(20); text("REPRENDRE", width/2, height/2 - 12);
+            
+            fill(52, 152, 219); rect(width/2-100, height/2+20, 200, 45, 8);
+            fill(255); text("PARAMÈTRES", width/2, height/2 + 48);
+            
+            fill(231, 76, 60); rect(width/2-100, height/2+80, 200, 45, 8);
+            fill(255); text("QUITTER", width/2, height/2 + 108);
+        }
+
+        function mousePressed() {
+            if(gameState === "PLAY") {
+                if(!isPaused) {
+                    if(mouseX > 10 && mouseX < 110 && mouseY > 10 && mouseY < 40) isPaused = true;
+                    else if(!curWep.auto) fire();
+                } else {
+                    if(mouseX > width/2-100 && mouseX < width/2+100 && mouseY > height/2-40 && mouseY < height/2+5) isPaused = false;
+                    if(mouseX > width/2-100 && mouseX < width/2+100 && mouseY > height/2+20 && mouseY < height/2+65) {
+                        gameState = "SETTINGS";
+                        backToPause = true;
+                    }
+                    if(mouseX > width/2-100 && mouseX < width/2+100 && mouseY > height/2+80 && mouseY < height/2+125) { totalCoins += sessionCoins; saveGame(); gameState = "MENU"; }
+                }
+            }
+            else if(gameState === "GAMEOVER") gameState = "MENU";
+            else if(gameState === "SETTINGS") {
+                if(mouseY > height-70) { 
+                    saveGame(); 
+                    if(backToPause) { gameState = "PLAY"; isPaused = true; } 
+                    else gameState = "MENU"; 
+                }
+                if(mouseY > 150 && mouseY < 180 && mouseX > width/2-150 && mouseX < width/2+150) {
+                    profile.settings.volume = constrain((mouseX - (width/2-150))/300, 0, 1);
+                }
+            }
+            else if(gameState === "SHOP" || gameState === "LOCKER") {
+                if(mouseX > 20 && mouseX < 140 && mouseY > 20 && mouseY < 60) { saveGame(); gameState = "MENU"; return; }
+                let isShop = (gameState === "SHOP");
+                let list = isShop ? skins : skins.filter(sk => sk.owned);
+                let s = list[browseIdx % list.length];
+                if(mouseX > width/2-80 && mouseX < width/2+80 && mouseY > height/2+100 && mouseY < height/2+140) {
+                    if(isShop && !s.owned && totalCoins >= s.price) { totalCoins -= s.price; s.owned = true; playSfx(800,0.1); saveGame(); }
+                    else if(!isShop) equippedIdx = s.id; return;
+                }
+                if(!isShop && s.isBase && mouseY > height/2+145 && mouseY < height/2+175) {
+                    for(let i=0; i<BASE_COLORS.length; i++) {
+                        if(dist(mouseX, mouseY, width/2 - 100 + i*40, height/2 + 160) < 15) { baseColIdx = i; return; }
+                    }
+                }
+                if(mouseX < 300) browseIdx = (browseIdx - 1 + list.length) % list.length;
+                else if(mouseX > 500) browseIdx = (browseIdx + 1) % list.length;
+            }
+        }
+
+        function keyPressed() { 
+            if(gameState === "SETTINGS") {
+                if(mouseY > 220 && mouseY < 260) profile.settings.jumpKey = keyCode;
+                if(mouseY > 270 && mouseY < 310) profile.settings.pauseKey = keyCode;
+                return;
+            }
+            if(keyCode === profile.settings.jumpKey && player.y >= height-86) player.vy = -18;
+            if(keyCode === profile.settings.pauseKey && gameState === "PLAY") isPaused = !isPaused;
+        }
+        function collide(a, b) { return a.x < b.x + (b.w||40) && a.x + (a.w||15) > b.x && a.y < b.y + (b.h||40) && a.y + (a.h||5) > b.y; }
+        function resetGame() { distance=0; curAmmo=17; sessionCoins=0; boss=null; bullets=[]; targets=[]; crates=[]; curWep=WEAPONS[0]; isReloading=false; isPaused=false; nextBossDist=1200; }
+        function drawDeath() { 
+            fill(0, 200); rect(0,0,width,height); fill(255); textAlign(CENTER); textSize(24); text("FIN DE MISSION", width/2, height/2 - 20); 
+            push();
+            translate(width/2 - 60, height/2 + 20);
+            fill(255, 204, 0); stroke(183, 149, 11); strokeWeight(2); circle(0, 0, 24);
+            fill(93, 58, 26); noStroke(); textAlign(CENTER, CENTER); textSize(10); textStyle(BOLD); text("T16", 0, 0);
+            pop();
+            textAlign(LEFT); fill(255); text("RÉCOLTÉ: " + sessionCoins, width/2 - 30, height/2 + 28);
+        }
+    </script>
+</body>
+</html>
